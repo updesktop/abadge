@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Messenger PWA</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0084ff">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="chat-container">
+        <h2>Messenger PWA</h2>
+        <div id="status" style="font-size:13px; margin-bottom:10px;"></div>
+
+        <div class="input-row">
+            <input type="text" id="currentUser" placeholder="Your name" required>
+            <input type="text" id="chatPartner" placeholder="Chat with" required>
+            <button onclick="startChat()">Start Chat</button>
+        </div>
+
+        <div id="messages" style="display: none;"></div>
+
+        <form id="chatForm" style="display: none;">
+            <input type="text" id="messageInput" placeholder="Type a message..." required>
+            <button type="submit">Send</button>
+        </form>
+    </div>
+
+    <audio id="notifySound" preload="auto">
+        <source src="notification.mp3" type="audio/mpeg">
+    
+
+    <script>
+        let swReg, currentUser = '', chatPartner = '', lastTime = 0;
+        const notifySound = document.getElementById('notifySound');
+        const status = document.getElementById('status');
+
+        window.addEventListener('load', async () => {
+            if ('serviceWorker' in navigator) {
+                try {
+                    swReg = await navigator.serviceWorker.register('sw.js');
+                    status.textContent = "✅ Service Worker ready";
+                } catch (err) {
+                    status.textContent = "❌ SW Error: " + err.message;
+                }
+            }
+
+            if (!('setAppBadge' in navigator)) {
+                status.innerHTML += "<br>⚠️ Badge not supported in this browser";
+            }
+
+            if ('Notification' in window) {
+                const perm = await Notification.requestPermission();
+                if (perm !== 'granted') status.innerHTML += "<br>⚠️ Notifications blocked";
+            }
+        });
+
+        function updateBadge(count) {
+            if (swReg?.active) {
+                swReg.active.postMessage({ type: 'SET_BADGE', count });
+            } else if ('setAppBadge' in navigator) {
+                count > 0 ? navigator.setAppBadge(count) : navigator.clearAppBadge();
+            }
+        }
+
+        function playSound() {
+            notifySound.currentTime = 0;
+            notifySound.play().catch(() => {});
+        }
+
+        function showNotify(title, body) {
+            if (swReg?.active && Notification.permission === 'granted') {
+                swReg.active.postMessage({
+                    type: 'SHOW_NOTIFICATION',
+                    title, body,
+                    url: window.location.origin + '/index.html'
+                });
+            }
+        }
+
+        function startChat() {
+            currentUser = document.getElementById('currentUser').value.trim();
+            chatPartner = document.getElementById('chatPartner').value.trim();
+            if (!currentUser || !chatPartner) return;
+
+            document.getElementById('messages').style.display = 'block';
+            document.getElementById('chatForm').style.display = 'block';
+            loadMessages();
+            setInterval(checkUnread, 5000);
+        }
+
+        async function loadMessages() {
+            const res = await fetch(`get_messages.php?user=${encodeURIComponent(currentUser)}&chat_with=${encodeURIComponent(chatPartner)}`);
+            const msgs = await res.json();
+            const box = document.getElementById('messages');
+
+            if (msgs.length > 0) {
+                const latest = msgs[msgs.length - 1];
+                const time = new Date(latest.created_at).getTime();
+                if (time > lastTime && latest.sender !== currentUser) {
+                    playSound();
+                    updateBadge(1);
+                    showNotify(`New message from ${latest.sender}`, latest.message);
+                }
+                lastTime = time;
+            }
+
+            box.innerHTML = msgs.map(m => `
+                <div class="msg ${m.sender === currentUser ? 'out' : 'in'}">
+                    <strong>${m.sender}</strong> [${m.created_at.substr(11,5)}]<br>${m.message}
+                </div>
+            `).join('');
+            box.scrollTop = box.scrollHeight;
+        }
+
+        async function checkUnread() {
+            if (!currentUser) return;
+            const res = await fetch(`get_unread_count.php?user=${encodeURIComponent(currentUser)}`);
+            const data = await res.json();
+            updateBadge(data.unread);
+        }
+
+        document.getElementById('chatForm').addEventListener('submit', async e => {
+            e.preventDefault();
+            const text = document.getElementById('messageInput').value.trim();
+            if (!text) return;
+
+            await fetch('send_message.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sender: currentUser, receiver: chatPartner, text })
+            });
+
+            document.getElementById('messageInput').value = '';
+            loadMessages();
+        });
+    </script>
+</body>
+</html>
