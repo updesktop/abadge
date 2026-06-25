@@ -7,8 +7,27 @@
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#0084ff">
     <link rel="stylesheet" href="style.css">
+    <style>
+        #unreadCounter {
+            position: fixed;
+            top: 15px;
+            right: 15px;
+            background: #ff3b30;
+            color: white;
+            font-size: 14px;
+            font-weight: bold;
+            padding: 4px 10px;
+            border-radius: 20px;
+            min-width: 22px;
+            text-align: center;
+            display: none;
+            z-index: 999;
+        }
+    </style>
 </head>
 <body>
+    <div id="unreadCounter">0</div>
+
     <div class="chat-container">
         <h2>Messenger PWA</h2>
         <div id="status" style="font-size:13px; margin-bottom:10px;"></div>
@@ -32,14 +51,20 @@
     
 
     <script>
+        // --------------------------
+        // 👉 SET YOUR BACKEND URL HERE
+        const BACKEND_URL = "https://yourname.epizy.com/messenger/"; // NO trailing slash issue
+        // --------------------------
+
         let swReg, currentUser = '', chatPartner = '', lastTime = 0;
         const notifySound = document.getElementById('notifySound');
         const status = document.getElementById('status');
+        const unreadCounterEl = document.getElementById('unreadCounter');
 
         window.addEventListener('load', async () => {
             if ('serviceWorker' in navigator) {
                 try {
-                    swReg = await navigator.serviceWorker.register('sw.js');
+                    swReg = await navigator.serviceWorker.register('/sw.js');
                     status.textContent = "✅ Service Worker ready";
                 } catch (err) {
                     status.textContent = "❌ SW Error: " + err.message;
@@ -47,7 +72,7 @@
             }
 
             if (!('setAppBadge' in navigator)) {
-                status.innerHTML += "<br>⚠️ Badge not supported in this browser";
+                status.innerHTML += "<br>ℹ️ System badge not supported — using in-app counter";
             }
 
             if ('Notification' in window) {
@@ -57,10 +82,22 @@
         });
 
         function updateBadge(count) {
+            if (count > 0) {
+                unreadCounterEl.textContent = count;
+                unreadCounterEl.style.display = 'inline-block';
+            } else {
+                unreadCounterEl.style.display = 'none';
+            }
+
             if (swReg?.active) {
                 swReg.active.postMessage({ type: 'SET_BADGE', count });
-            } else if ('setAppBadge' in navigator) {
-                count > 0 ? navigator.setAppBadge(count) : navigator.clearAppBadge();
+            }
+            if ('setAppBadge' in navigator) {
+                try {
+                    count > 0 ? navigator.setAppBadge(count) : navigator.clearAppBadge();
+                } catch (err) {
+                    console.warn('System badge not available:', err);
+                }
             }
         }
 
@@ -91,7 +128,7 @@
         }
 
         async function loadMessages() {
-            const res = await fetch(`get_messages.php?user=${encodeURIComponent(currentUser)}&chat_with=${encodeURIComponent(chatPartner)}`);
+            const res = await fetch(`${BACKEND_URL}get_messages.php?user=${encodeURIComponent(currentUser)}&chat_with=${encodeURIComponent(chatPartner)}`);
             const msgs = await res.json();
             const box = document.getElementById('messages');
 
@@ -100,7 +137,7 @@
                 const time = new Date(latest.created_at).getTime();
                 if (time > lastTime && latest.sender !== currentUser) {
                     playSound();
-                    updateBadge(1);
+                    updateBadge(await getUnreadCount());
                     showNotify(`New message from ${latest.sender}`, latest.message);
                 }
                 lastTime = time;
@@ -112,13 +149,19 @@
                 </div>
             `).join('');
             box.scrollTop = box.scrollHeight;
+            updateBadge(0);
+        }
+
+        async function getUnreadCount() {
+            const res = await fetch(`${BACKEND_URL}get_unread_count.php?user=${encodeURIComponent(currentUser)}`);
+            const data = await res.json();
+            return data.unread || 0;
         }
 
         async function checkUnread() {
             if (!currentUser) return;
-            const res = await fetch(`get_unread_count.php?user=${encodeURIComponent(currentUser)}`);
-            const data = await res.json();
-            updateBadge(data.unread);
+            const count = await getUnreadCount();
+            updateBadge(count);
         }
 
         document.getElementById('chatForm').addEventListener('submit', async e => {
@@ -126,7 +169,7 @@
             const text = document.getElementById('messageInput').value.trim();
             if (!text) return;
 
-            await fetch('send_message.php', {
+            await fetch(`${BACKEND_URL}send_message.php`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ sender: currentUser, receiver: chatPartner, text })
