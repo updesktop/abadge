@@ -53,7 +53,8 @@
     <script>
         // --------------------------
         // 👉 SET YOUR BACKEND URL HERE
-        const BACKEND_URL = "https://yourname.epizy.com/messenger/"; // NO trailing slash issue
+        //const BACKEND_URL = "https://yourname.epizy.com/messenger/"; // NO trailing slash issue
+        const BACKEND_URL = "https://jenad.freepage.cc/"; // NO trailing slash issue
         // --------------------------
 
         let swReg, currentUser = '', chatPartner = '', lastTime = 0;
@@ -64,7 +65,7 @@
         window.addEventListener('load', async () => {
             if ('serviceWorker' in navigator) {
                 try {
-                    swReg = await navigator.serviceWorker.register('/sw.js');
+                    swReg = await navigator.serviceWorker.register('sw.js');
                     status.textContent = "✅ Service Worker ready";
                 } catch (err) {
                     status.textContent = "❌ SW Error: " + err.message;
